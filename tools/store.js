@@ -22,9 +22,12 @@ fs.rmSync(tmp, { recursive: true, force: true });
 fs.cpSync(app, tmp, { recursive: true, filter: f => !/config\.local\.js$|\.DS_Store$/.test(f) });
 
 const info = JSON.parse(fs.readFileSync(path.join(tmp, 'appinfo.json'), 'utf8'));
-Object.assign(info, STORE, { version: v.version, splashBackground: 'splash.png' });
+/* LG QA: the icon background must be one solid color, the same as the tile color set in Seller Lounge */
+Object.assign(info, STORE, { version: v.version, splashBackground: 'splash.png', iconColor: '#5f7594', bgColor: '#5f7594' });
 fs.writeFileSync(path.join(tmp, 'appinfo.json'), JSON.stringify(info, null, 2) + '\n');
 fs.copyFileSync(path.join(out, 'images', 'splash_1920x1080.png'), path.join(tmp, 'splash.png'));
+fs.copyFileSync(path.join(out, 'images', 'icon_80.png'), path.join(tmp, 'icon.png'));
+fs.copyFileSync(path.join(out, 'images', 'icon_130.png'), path.join(tmp, 'largeIcon.png'));
 
 const idx = path.join(tmp, 'index.html'), html = fs.readFileSync(idx, 'utf8');
 const local = '<script src="js/config.local.js"></script>';
