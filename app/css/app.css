@@ -143,6 +143,8 @@ svg { display: block; fill: currentColor; }
 .row h2 { margin: 0 80px 4px; font-size: 32px; font-weight: 600; height: 46px; line-height: 46px; }
 .rvp { overflow: hidden; padding: 16px 80px 6px; }
 .hs { position: relative; display: flex; transition: transform .18s ease-out; }
+/* Samsung (Tizen): rows keep their own GPU layer, so sliding a row doesn't repaint all its cards */
+.lite .hs { will-change: transform; }
 .topfade { position: absolute; left: 0; top: 0; width: 1920px; height: 170px; background: linear-gradient(180deg, var(--base) 55%, rgba(var(--sh),0)); opacity: 0; transition: opacity .2s; z-index: 3; }
 .topfade.on { opacity: 1; }
 .loading { position: absolute; left: 0; right: 0; top: 480px; text-align: center; font-size: 28px; opacity: .85; }

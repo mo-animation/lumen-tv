@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1920">
+<script>
+/* Samsung (Tizen): without a fixed page scale the TV zooms the page out to 0.9 and the UI jumps. */
+if (window.tizen) document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1920, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no');
+</script>
 <title>Lumen</title>
 <style>html,body{margin:0;background:#000}</style>
 </head>

@@ -45,7 +45,7 @@
       var x = L.rtl ? hs.clientWidth - el.offsetLeft - w : el.offsetLeft;
       if (x - cx < 0) cx = x; else if (x + w - cx > vw) cx = x + w - vw;
       if (cx < 0) cx = 0;
-      if (cx !== (hs._x || 0)) { hs._x = cx; hs.style.transform = 'translate3d(' + (L.rtl ? cx : -cx) + 'px,0,0)'; }
+      if (cx !== (hs._x || 0)) { hs._x = cx; hs.style.transform = 'translate3d(' + (L.rtl ? cx : -cx) + 'px,0,0)'; if (hs._lazy) hs._lazy(); }
     }
     var vs = el.closest('.vs');
     if (vs) {

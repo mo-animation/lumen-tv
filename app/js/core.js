@@ -246,6 +246,10 @@
   };
   /* ---- platform: LG webOS, Samsung Tizen, Android TV (WebView shell), or a plain browser ---- */
   L.platform = window.LumenNative ? 'android' : window.tizen ? 'tizen' : (window.PalmSystem || window.webOS || window.PalmServiceBridge) ? 'webos' : 'web';
+  /* Samsung TVs (Tizen) get a lighter path: a fixed 1:1 page scale, posters shrunk to card size and loaded as
+     they come on screen. LG and the other platforms keep the original behaviour. */
+  L.lite = L.platform === 'tizen';
+  app.classList.toggle('lite', L.lite);
   if (L.platform === 'tizen') {
     try {
       ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'ChannelUp', 'ChannelDown']

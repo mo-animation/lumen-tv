@@ -8,8 +8,19 @@
   var main, view, nav, launch, btn = {}, rootScope;
   var MODE = { home: 'vod', movies: 'vod', series: 'vod', library: 'vod', live: 'live' };
 
+  /* Samsung: unless the page scale is pinned, the TV zooms the page out to 0.9, fit() scales the app up to fill
+     the screen and the UI jumps (shrinks, then grows back). Pinned here too for TVs that get this over the air. */
+  if (L.lite) {
+    var vp = document.querySelector('meta[name="viewport"]');
+    if (vp) vp.setAttribute('content', 'width=1920, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no');
+  }
+  var fitW = 0, fitH = 0;
   function fit() {
-    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    var w = window.innerWidth, hh = window.innerHeight;
+    /* Samsung: same width but shorter is the on-screen keyboard; keep the layout where it is */
+    if (L.lite && fitW && w === fitW && hh < fitH) return;
+    fitW = w; fitH = hh;
+    var s = Math.min(w / 1920, hh / 1080);
     if (Math.abs(s - 1) < 0.01) s = 1;
     L.scale = s;
     app.style.transform = s === 1 ? '' : 'scale(' + s + ')';
@@ -120,7 +131,7 @@
     var hero = h('div', 'hero', [himg, h('div', 'hero-shade'), hpos, h('div', 'hero-info', [kick, ttl, meta, plot, btns]), dots]);
     var rows = h('div'), load = h('div', 'loading', [h('div', 'spin'), h('div', '', t('loading_lib'))]);
     ttl.dir = 'auto'; plot.dir = 'auto';
-    vs._mt = 150; vs._mb = 24; vs._onScroll = function (y) { fade.classList.toggle('on', y > 0); };
+    vs._mt = 150; vs._mb = 24; vs._onScroll = function (y) { fade.classList.toggle('on', y > 0); lazy(); };
     vs.appendChild(hero); vs.appendChild(rows); el.appendChild(vs); el.appendChild(fade); el.appendChild(load);
     hero.style.display = 'none';
     var feats = [], fi = 0, built = false;
@@ -151,23 +162,30 @@
       setTimeout(function () { setHero((fi + 1) % feats.length); }, 350);
     }, 10000);
 
+    /* Samsung: rows load their posters only when they come near the screen */
+    function lazy() {
+      if (!L.lite) return;
+      var y = vs._y || 0, r = rows.childNodes;
+      for (var i = 0; i < r.length; i++) if (r[i]._hs && r[i]._hs._lazy && r[i].offsetTop - y < 1380) r[i]._hs._lazy();
+    }
+    function mkRow(title, items, o) { o = o || {}; o.wait = true; return L.row(title, items, o); }
     function first() { return hero.style.display === 'none' ? rows.querySelector('.f') : bPlay; }
     function build() {
       var wasCard = N.cur && rows.contains(N.cur);
       rows.textContent = '';
       var cw = L.prog.list(), fm = L.fav.list(false), f;
       function changed() { L.dirty = true; build(); }
-      if (cw.length) rows.appendChild(L.row(t('cw'), cw, { ctx: 'cw', changed: changed, act: function (it) { if (it.t === 'vod') playVod(it); else L.detail(it); } }));
-      if (fm.length) rows.appendChild(L.row(t('mylist'), fm, { changed: changed }));
-      L.lists.all().forEach(function (l) { var li = L.lists.items(l.id); if (li.length) rows.appendChild(L.row(l.name, li, { changed: changed })); });
-      if ((f = D.full.vod) && f.items.length) rows.appendChild(L.row(t('recent_movies'), f.items.slice(0, 24)));
-      if ((f = D.full.series) && f.items.length) rows.appendChild(L.row(t('recent_series'), f.items.slice(0, 24)));
+      if (cw.length) rows.appendChild(mkRow(t('cw'), cw, { ctx: 'cw', changed: changed, act: function (it) { if (it.t === 'vod') playVod(it); else L.detail(it); } }));
+      if (fm.length) rows.appendChild(mkRow(t('mylist'), fm, { changed: changed }));
+      L.lists.all().forEach(function (l) { var li = L.lists.items(l.id); if (li.length) rows.appendChild(mkRow(l.name, li, { changed: changed })); });
+      if ((f = D.full.vod) && f.items.length) rows.appendChild(mkRow(t('recent_movies'), f.items.slice(0, 24)));
+      if ((f = D.full.series) && f.items.length) rows.appendChild(mkRow(t('recent_series'), f.items.slice(0, 24)));
       if (!feats.length) {
         var src = (D.full.vod && D.full.vod.items.length ? D.full.vod.items : (D.full.series ? D.full.series.items : []));
         feats = src.slice(0, 5);
         if (feats.length) { hero.style.display = ''; feats.forEach(function () { dots.appendChild(h('i')); }); setHero(0); }
       }
-      built = true; L.dirty = false;
+      built = true; L.dirty = false; setTimeout(lazy, 0);
       if (rows.firstChild || feats.length) load.style.display = 'none';
       if (A.tab === 'home' && A.mode && (!N.vis(rootScope.last) || wasCard)) {
         var x = (wasCard && rows.querySelector('.f')) || first();

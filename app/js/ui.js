@@ -3,6 +3,116 @@
   'use strict';
   var L = window.L, h = L.h, N = L.nav, K = L.K;
 
+  /* ---------- Samsung (Tizen): small poster copies ----------
+     IPTV servers often send 1-2 MP posters for a 212x318 card. Decoding dozens of them at once is what made
+     Samsung TVs stutter, so each poster is fetched once, shrunk to card size off the main thread and kept in its
+     own IndexedDB store; cards show the small copy. Anything that fails falls back to the original picture. */
+  var TH = (function () {
+    var ok = L.lite && typeof createImageBitmap === 'function' && typeof Map === 'function' && !!window.indexedDB && !!(window.URL && URL.createObjectURL);
+    var urls = ok ? new Map() : null, wait = {}, queue = [], busy = 0, MAX = 4, KEEP = 400, LIMIT = 3000, dbp = null;
+    function db() {
+      if (!dbp) dbp = new Promise(function (res, rej) {
+        var r = indexedDB.open('lumen-th', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('th'); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      });
+      return dbp;
+    }
+    function read(key) {
+      return db().then(function (d) {
+        return new Promise(function (res) {
+          try { var q = d.transaction('th').objectStore('th').get(key); q.onsuccess = function () { res(q.result); }; q.onerror = function () { res(null); }; }
+          catch (e) { res(null); }
+        });
+      }).catch(function () { return null; });
+    }
+    function write(key, v) {
+      db().then(function (d) {
+        var n = (L.store.get('thn', 0) || 0) + 1;
+        try {
+          var st = d.transaction('th', 'readwrite').objectStore('th');
+          if (n > LIMIT) { st.clear(); n = 1; }   /* keep the store bounded: start over now and then */
+          st.put(v, key);
+        } catch (e) { }
+        L.store.set('thn', n);
+      }).catch(function () { });
+    }
+    function keep(key, url) {
+      urls.delete(key); urls.set(key, url);
+      if (urls.size > KEEP) {
+        var old = urls.keys().next().value, u = urls.get(old);
+        urls.delete(old);
+        if (u.indexOf('blob:') === 0) URL.revokeObjectURL(u);
+      }
+    }
+    function done(key, url) {
+      keep(key, url);
+      var w = wait[key] || []; delete wait[key];
+      for (var i = 0; i < w.length; i++) w[i].cb(url);
+    }
+    function shrink(blob, tw, th) {
+      return createImageBitmap(blob).then(function (bmp) {
+        var s = Math.max(tw / bmp.width, th / bmp.height);
+        if (!(s < 0.8)) { if (bmp.close) bmp.close(); return null; }   /* already about card size */
+        var w = Math.max(1, Math.round(bmp.width * s)), hh = Math.max(1, Math.round(bmp.height * s));
+        return createImageBitmap(bmp, { resizeWidth: w, resizeHeight: hh, resizeQuality: 'high' }).catch(function () { return bmp; }).then(function (small) {
+          var c = document.createElement('canvas'); c.width = w; c.height = hh;
+          var x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+          x.drawImage(small, 0, 0, w, hh);
+          if (small !== bmp && small.close) small.close();
+          if (bmp.close) bmp.close();
+          return new Promise(function (res) { c.toBlob(function (b) { res(b); }, 'image/jpeg', 0.86); });
+        });
+      });
+    }
+    function run(j) {
+      var c = typeof AbortController === 'function' ? new AbortController() : null, tm = setTimeout(function () { if (c) c.abort(); }, 20000);
+      return fetch(j.src, c ? { signal: c.signal } : {}).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.blob();
+      }).then(function (b) { return shrink(b, j.tw, j.th); }).then(function (small) {
+        clearTimeout(tm);
+        if (small && small.size) { write(j.key, small); done(j.key, URL.createObjectURL(small)); }
+        else { write(j.key, 'o'); done(j.key, j.src); }
+      }, function () { clearTimeout(tm); done(j.key, j.src); });
+    }
+    function next() { busy--; pump(); }
+    function pump() {
+      while (busy < MAX && queue.length) {
+        var j = queue.pop(), w = wait[j.key];   /* newest first: what is on screen now */
+        if (!w || !w.some(function (x) { return x.want(); })) {
+          delete wait[j.key];
+          if (w) w.forEach(function (x) { x.cb(null); });   /* scrolled away: the card asks again when it is back */
+          continue;
+        }
+        busy++;
+        run(j).then(next, next);
+      }
+    }
+    return {
+      get: function (src, kind, want, cb) {
+        if (!ok || kind === 'logo') { cb(src); return; }
+        var tw = kind === 'wide' ? 288 : 240, th = kind === 'wide' ? 162 : 360, key = tw + '|' + src;
+        var u = urls.get(key);
+        if (u) { keep(key, u); cb(u); return; }
+        var w = { want: want, cb: cb };
+        if (wait[key]) {
+          wait[key].push(w);
+          /* asked for again (it is on screen now): move it to the front of the line */
+          for (var i = 0; i < queue.length; i++) if (queue[i].key === key) { queue.push(queue.splice(i, 1)[0]); break; }
+          return;
+        }
+        wait[key] = [w];
+        read(key).then(function (v) {
+          if (v === 'o') done(key, src);
+          else if (v && v.size) done(key, URL.createObjectURL(v));
+          else { queue.push({ key: key, src: src, tw: tw, th: th }); pump(); }
+        });
+      }
+    };
+  })();
+
   L.card = {
     make: function (kind) {
       var el = h('div', 'card f ' + (kind || '')), art = h('div', 'art'), fb = h('div', 'fb');
@@ -25,14 +135,31 @@
       if (live) el._art.style.background = '';
       else { var hu = L.hue(it.n); el._art.style.background = 'linear-gradient(160deg,hsl(' + hu + ',32%,48%),hsl(' + ((hu + 40) % 360) + ',38%,26%))'; }
       if (src && /^https?:/i.test(src)) {
-        if (img.getAttribute('src') !== src) { img.style.visibility = 'hidden'; img.src = src; }
+        if (L.lite) {
+          /* Samsung: the row or grid asks for the picture when the card is near the screen (L.card.load) */
+          if (el._src !== src) { el._src = src; el._want = null; img.style.visibility = 'hidden'; }
+          else if (img.complete && img.naturalWidth && img.getAttribute('src')) img.style.visibility = 'visible';
+          if (!el._grid && !el._lazy) L.card.load(el);
+        } else if (img.getAttribute('src') !== src) { img.style.visibility = 'hidden'; img.src = src; }
         else if (img.complete && img.naturalWidth) img.style.visibility = 'visible';
-      } else { img.style.visibility = 'hidden'; img.removeAttribute('src'); }
+      } else { img.style.visibility = 'hidden'; img.removeAttribute('src'); el._src = null; el._want = null; }
       var p = o.pct != null ? o.pct : null;
       if (p == null && !live && !o.noProg) { var pr = L.prog.get(L.key(it)); if (pr && pr.dur) p = pr.pos / pr.dur; }
       if (p != null && p > 0) { el._bar.style.display = 'block'; el._bar.firstChild.style.width = Math.round(Math.min(1, p) * 100) + '%'; }
       else el._bar.style.display = 'none';
       el._star.style.display = !o.noStar && L.fav.has(it) ? 'block' : 'none';
+    },
+    /* Samsung: show the poster (a small copy, see TH above) once the card is close to the screen */
+    load: function (el) {
+      var src = el._src; if (!src || el._want === src) return;
+      el._want = src;
+      var img = el._img, kind = el.classList.contains('logo') ? 'logo' : el.classList.contains('wide') ? 'wide' : '';
+      TH.get(src, kind, function () { return el._src === src; }, function (url) {
+        if (el._src !== src) return;
+        if (!url) { el._want = null; return; }
+        if (img.getAttribute('src') !== url) img.src = url;
+        else if (img.complete && img.naturalWidth) img.style.visibility = 'visible';
+      });
     }
   };
 
@@ -53,6 +180,7 @@
     g.map = {};
     g.c.style.transform = 'translate3d(0,0,0)';
     g.empty.textContent = g.items.length ? '' : (emptyMsg || L.t('nothing'));
+    g._now = true;
     g.draw();
   };
   VGrid.prototype.draw = function () {
@@ -71,6 +199,16 @@
       o.fill(el, g.items[i]);
       g.map[i] = el;
     }
+    if (L.lite) g.loadSoon();
+  };
+  /* Samsung: pictures for the cards on screen once the grid stops moving (holding a key scrolls past many rows) */
+  VGrid.prototype.loadSoon = function () {
+    var g = this; clearTimeout(g._lt);
+    g._lt = setTimeout(function () {
+      Object.keys(g.map).sort(function (a, b) { return Math.abs(b - g.idx) - Math.abs(a - g.idx); })
+        .forEach(function (k) { L.card.load(g.map[k]); });
+    }, g._now ? 0 : 150);
+    g._now = false;
   };
   VGrid.prototype.mk = function () {
     var g = this, o = g.o, el = L.card.make(o.kind);
@@ -215,11 +353,21 @@
     var hs = h('div', 'hs fg'), row = h('div', 'row', [title ? h('h2', '', title) : null, h('div', 'rvp', hs)]);
     items.forEach(function (it, i) {
       var el = L.card.make(o.kind || (it.t === 'live' ? 'wide' : ''));
+      el._lazy = L.lite;
       (o.fill || L.card.fill)(el, it, o.opt);
       el._act = function () { (o.act || L.open)(it, items, i); };
       if (!o.noLong) el._long = function () { L.longFav(it, el, function () { (o.fill || L.card.fill)(el, it, o.opt); }, o.ctx, o.changed); };
       hs.appendChild(el);
     });
+    if (L.lite) {
+      /* Samsung: load the posters in view plus a few ahead; reveal() asks for more as the row slides */
+      var stride = o.kind === 'wide' || (items[0] && items[0].t === 'live') ? 290 : 240;
+      hs._lazy = function () {
+        var k = hs.childNodes, a = Math.max(0, Math.floor((hs._x || 0) / stride) - 1), b = a + Math.ceil(1920 / stride) + 3;
+        for (var i = a; i < b && i < k.length; i++) L.card.load(k[i]);
+      };
+      if (!o.wait) setTimeout(hs._lazy, 0);
+    }
     row._hs = hs;
     return row;
   };
