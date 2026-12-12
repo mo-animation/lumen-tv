@@ -65,6 +65,12 @@
   function shell() {
     main = h('div', 'layer'); main.id = 'main';
     view = h('div', 'layer'); nav = h('div', 'fg'); nav.id = 'nav';
+    nav._move = function (dir) {
+      if (dir !== L.K.DOWN) return false;
+      var s = A.tabs[A.tab], x = s && s.top && s.top();
+      if (x) { N.focus(x); return true; }
+      return false;
+    };
     var tabs = h('div', 'tabs glass'), right = h('div', 'navr');
     function mk(name, cls, label, icon) {
       var b = h('div', cls + ' f', label); if (icon) b.appendChild(L.icon(icon));
@@ -155,6 +161,17 @@
       function poster(src) { if (feats[fi] !== it) return; himg.style.opacity = 0; src = src || it.i; if (src) hpos.src = src; else hpos.style.opacity = 0; }
     }
     bPlay._act = function () { var it = feats[fi]; if (it.t === 'vod') playVod(it); else L.detail(it); };
+    /* left from Play / right from More Info: previous / next movie in the banner (mirrored in Arabic) */
+    function step(d) { if (feats.length < 2) return; himg.style.opacity = 0; hpos.style.opacity = 0; setHero((fi + d + feats.length) % feats.length); }
+    bPlay._move = function (dir) { if (dir === (L.rtl ? L.K.RIGHT : L.K.LEFT)) { step(-1); return true; } return false; };
+    bInfo._move = function (dir) { if (dir === (L.rtl ? L.K.LEFT : L.K.RIGHT)) { step(1); return true; } return false; };
+    function heroOn() { return hero.style.display !== 'none' && feats.length; }
+    /* Up from the first row goes to the banner, not past it to the top bar */
+    function hookTop() {
+      for (var i = 0; i < rows.childNodes.length; i++) if (rows.childNodes[i]._hs) rows.childNodes[i]._hs._move = null;
+      var f = rows.firstChild;
+      if (f && f._hs) f._hs._move = function (dir) { if (dir === L.K.UP && heroOn()) { N.focus(bPlay); return true; } return false; };
+    }
     bInfo._act = function () { L.detail(feats[fi]); };
     setInterval(function () {
       if (A.tab !== 'home' || !A.mode || !mainActive() || feats.length < 2 || btns.contains(N.cur) || (vs._y || 0) > 0) return;
@@ -183,6 +200,7 @@
       L.lists.all().forEach(function (l) { var li = L.lists.items(l.id); if (li.length) rows.appendChild(mkRow(l.name, li, { changed: changed })); });
       if ((f = D.full.vod) && f.items.length) rows.appendChild(mkRow(t('recent_movies'), f.items.slice(0, 24)));
       if ((f = D.full.series) && f.items.length) rows.appendChild(mkRow(t('recent_series'), f.items.slice(0, 24)));
+      hookTop();
       built = true; L.dirty = false; setTimeout(lazy, 0);
       if (rows.firstChild || feats.length) load.style.display = 'none';
       if (A.tab === 'home' && A.mode && (!N.vis(rootScope.last) || wasCard)) {
@@ -196,6 +214,7 @@
     var heroBusy = false;
     function initHero() {
       if (feats.length || heroBusy) return; heroBusy = true;
+      var asked = Date.now();
       function recent() { return (D.full.vod && D.full.vod.items.length ? D.full.vod.items : (D.full.series ? D.full.series.items : [])).slice(0, 5); }
       var pop = L.tmdb.key() ? Promise.race([L.tmdb.list('vod', 'popular').catch(function () { return []; }), new Promise(function (r) { setTimeout(function () { r(null); }, 2500); })]) : Promise.resolve(null);
       pop.then(function (l) {
@@ -206,9 +225,8 @@
         if (!feats.length) return;
         dots.textContent = ''; feats.forEach(function () { dots.appendChild(h('i')); });
         hero.style.display = ''; load.style.display = 'none'; setHero(0);
-        /* land on the banner, unless you already moved off the card the page focused by itself */
-        var auto = N.cur === rows.querySelector('.f');
-        if (A.tab === 'home' && A.mode && mainActive() && (auto || !rows.contains(N.cur)) && !nav.contains(N.cur)) { rootScope.last = bPlay; N.focus(bPlay); }
+        /* land on the banner, unless you pressed a key since the page opened */
+        if (A.tab === 'home' && A.mode && mainActive() && !(N.keyT > asked)) { rootScope.last = bPlay; N.focus(bPlay); }
       });
     }
     /* For You arrives after the page is up; it goes in right under Continue Watching without rebuilding the rows */
@@ -219,7 +237,7 @@
         var had = fyRow && fyRow.contains(N.cur), row = l.length ? mkRow(t('for_you'), l) : null;
         if (fyRow && fyRow.parentNode) { if (row) rows.replaceChild(row, fyRow); else rows.removeChild(fyRow); }
         else if (row) rows.insertBefore(row, cwRow ? cwRow.nextSibling : rows.firstChild);
-        fyRow = row; setTimeout(lazy, 0);
+        fyRow = row; hookTop(); setTimeout(lazy, 0);
         if (had) N.focus((row && row.querySelector('.f')) || first());
         if (!rows.firstChild && !feats.length) return; load.style.display = 'none';
       });
@@ -230,7 +248,7 @@
       if (!rows.firstChild && !feats.length) { load.firstChild.style.display = 'none'; load.lastChild.textContent = t('lib_fail'); }
     });
     return {
-      el: el, first: first,
+      el: el, first: first, top: function () { return heroOn() ? bPlay : null; },
       show: function () { if (built && L.dirty) { build(); setTimeout(loadFY, 800); } if (feats.length) bPlay.lastChild.textContent = playLabel(feats[fi]); }
     };
   };

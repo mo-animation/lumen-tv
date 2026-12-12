@@ -283,11 +283,10 @@ svg { display: block; fill: currentColor; }
 .hud-pp:after { content: ""; position: absolute; left: 22px; top: 12px; width: 96px; height: 48px; border-radius: 50%;
   background: linear-gradient(180deg, rgba(255,255,255,.38), rgba(255,255,255,0)); transform: rotate(-18deg); }
 .hud-pp svg { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; fill: #fff; }
-.hud-pp .ic-play { margin-left: -33px; }
 .hud-pp .ic-play, .hud-pp.paused .ic-pause { display: none; }
 .hud-pp.paused .ic-play { display: block; }
 .hud-pp.paused { transform: scale(1.06); }
-#player.loading .hud-pp { opacity: 0; }
+.hud-pp.wait { opacity: 0; }
 .hud-time { align-items: center; height: 44px; }
 .hud-time > span { flex: none; min-width: 90px; }
 .hud-time > span:last-child { text-align: right; }

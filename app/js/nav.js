@@ -92,6 +92,9 @@
     var t = top(); if (!t) return false;
     var cur = N.cur;
     if (!vis(cur)) { N.restore(); return true; }
+    /* an element or its group can take an arrow itself (banner: switch movies; rows: up to the banner) */
+    var g0 = cur.closest('.fg');
+    if ((cur._move && cur._move(dir)) || (g0 && g0._move && g0._move(dir, cur))) return true;
     if (cur._grid && cur._grid.move(dir)) return true;
     var best = find(cur, dir, t.root);
     if (!best) return false;
@@ -109,6 +112,7 @@
   var okEl = null, okTimer = null, okLong = false;
   function onKeyDown(e) {
     var k = L.mapKey(e.keyCode), t = top(); if (!t) return;
+    N.keyT = Date.now();
     var ae = document.activeElement, typing = ae && ae.tagName === 'INPUT';
     if (k === 8 && !typing) k = K.BACK;
     if (typing) {

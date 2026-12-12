@@ -16,7 +16,7 @@
     bot = h('div', 'hud-bot', [h('div', 'hud-bar', bar), h('div', 'hud-time', [tCur, row, tDur])]);
     /* Apple TV-style glass button in the middle: shows whether the video is playing or paused */
     pp = h('div', 'hud-pp');
-    pp.innerHTML = '<svg class="ic-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 001.5.86l11-6.8a1 1 0 000-1.72l-11-6.8A1 1 0 008 5.2z"/></svg>' +
+    pp.innerHTML = '<svg class="ic-play" viewBox="0 0 24 24"><path d="M5.55 5.2v13.6a1 1 0 001.5.86l11-6.8a1 1 0 000-1.72l-11-6.8A1 1 0 005.55 5.2z"/></svg>' +
       '<svg class="ic-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"/></svg>';
     hud = h('div', 'hud', [h('div', 'hud-top', [title, sub]), pp, bot]);
     msg = h('div'); center = h('div', 'p-center', [h('div', 'spin'), msg]);
@@ -38,7 +38,7 @@
     v.addEventListener('ended', ended);
     v.addEventListener('error', failed);
   }
-  function busy(b, text) { center.classList.toggle('busy', !!b); el.classList.toggle('loading', !!b); msg.textContent = text || ''; }
+  function busy(b, text) { center.classList.toggle('busy', !!b); pp.classList.toggle('wait', !!b); msg.textContent = text || ''; }
   function ppSync() { if (v) pp.classList.toggle('paused', v.paused); }
   function cur() { return o.live ? o.list[o.idx] : o.item; }
 
