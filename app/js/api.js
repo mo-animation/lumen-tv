@@ -458,6 +458,39 @@
       return out.sort(function (a, b) { return rank(a) - rank(b); });
     }).catch(function () { return []; });
   };
+  /* "For You" on the home page: titles like the ones you watched lately (and My List), only those on the server.
+     Built from up to 4 recent titles with the same picks as "More Like This", one title at a time in the
+     background so the TV stays responsive, and kept for 12 hours. */
+  var FY_TTL = 12 * 3600 * 1000;
+  D.forYou = function () {
+    var seeds = [], have = {}, watched = L.prog.all();
+    L.prog.list().concat(L.fav.list(false)).forEach(function (it) {
+      if (it && (it.t === 'vod' || it.t === 'series') && !have[L.key(it)] && seeds.length < 4) { have[L.key(it)] = 1; seeds.push(it); }
+    });
+    if (!seeds.length) return Promise.resolve([]);
+    var ck = D.pid + 'foryou:' + seeds.map(L.key).join(',');
+    return L.cache.get(ck).then(function (c) {
+      if (c && c.v && Date.now() - c.ts < FY_TTL) return c.v;
+      var lists = [], p = Promise.resolve();
+      seeds.forEach(function (sd) {
+        p = p.then(function () { return D.info(sd).then(function (inf) { return TM.similar(sd, inf); }); })
+          .then(function (l) { lists.push(l || []); }, function () { lists.push([]); });
+      });
+      return p.then(function () {
+        /* no TMDB picks (no key, or nothing matched): newest titles from the same categories instead */
+        if (!lists.some(function (l) { return l.length; })) lists = seeds.map(function (sd) { var f = D.full[sd.t]; return (f && f.by[sd.c]) || []; });
+        var out = [], used = {}, names = {}, i, j;
+        for (i = 0; out.length < 24 && i < 40; i++) for (j = 0; j < lists.length && out.length < 24; j++) {
+          var x = lists[j][i]; if (!x) continue;
+          var k = L.key(x), n = TM.norm(x.n);
+          if (have[k] || watched[k] || used[k] || names[n]) continue;   /* skip what you watched and other copies of the same title */
+          used[k] = 1; names[n] = 1; out.push(x);
+        }
+        L.cache.set(ck, out);
+        return out;
+      });
+    }).catch(function () { return []; });
+  };
   D.forgetInfo = function () { for (var k in D.mem) if (k.charAt(0) === 'i') delete D.mem[k]; };
   D.url = function (it, ep, fmt) { return D.prov.url(it, ep, fmt); };
   D.epg = function (it) { return D.prov.epg(it).catch(function () { return []; }); };

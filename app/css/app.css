@@ -136,7 +136,9 @@ svg { display: block; fill: currentColor; }
   background: linear-gradient(135deg, var(--g1), var(--g2)); box-shadow: var(--edge); transition: transform .14s ease-out; }
 .btn svg { width: 22px; height: 22px; margin-inline-end: 12px; }
 .btn.focus { background: #fff; color: var(--ink); transform: scale(1.06); }
-.dots { position: absolute; left: 80px; top: 600px; display: flex; }
+/* the dots sit beside the buttons, so a two-line title can't push anything into the rows */
+.hero-act { display: flex; align-items: center; }
+.dots { display: flex; margin-inline-start: 30px; }
 .dots i { width: 9px; height: 9px; border-radius: 5px; background: rgba(255,255,255,.4); margin-inline-end: 9px; }
 .dots i.on { background: #fff; }
 .row { position: relative; padding-bottom: 18px; }
@@ -152,7 +154,6 @@ svg { display: block; fill: currentColor; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .rtl .hero-info { left: auto; right: 80px; }
 .rtl .hero-poster { right: auto; left: 150px; }
-.rtl .dots { left: auto; right: 80px; }
 
 /* ---------- browse (sidebar + grid) ---------- */
 .side-vp { position: absolute; left: 60px; top: 140px; width: 340px; height: 940px; overflow: hidden; }

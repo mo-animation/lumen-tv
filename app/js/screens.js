@@ -128,13 +128,13 @@
     var himg = h('img', 'hero-img'), hpos = h('img', 'hero-poster'), kick = h('div', 'hero-kicker'), ttl = h('div', 'hero-title'), meta = h('div', 'hero-meta'), plot = h('div', 'hero-plot');
     var bPlay = h('div', 'btn f', [L.icon('play'), h('span', '', t('play'))]), bInfo = h('div', 'btn f', t('more_info'));
     var btns = h('div', 'btns fg', [bPlay, bInfo]), dots = h('div', 'dots');
-    var hero = h('div', 'hero', [himg, h('div', 'hero-shade'), hpos, h('div', 'hero-info', [kick, ttl, meta, plot, btns]), dots]);
+    var hero = h('div', 'hero', [himg, h('div', 'hero-shade'), hpos, h('div', 'hero-info', [kick, ttl, meta, plot, h('div', 'hero-act', [btns, dots])])]);
     var rows = h('div'), load = h('div', 'loading', [h('div', 'spin'), h('div', '', t('loading_lib'))]);
     ttl.dir = 'auto'; plot.dir = 'auto';
     vs._mt = 150; vs._mb = 24; vs._onScroll = function (y) { fade.classList.toggle('on', y > 0); lazy(); };
     vs.appendChild(hero); vs.appendChild(rows); el.appendChild(vs); el.appendChild(fade); el.appendChild(load);
     hero.style.display = 'none';
-    var feats = [], fi = 0, built = false;
+    var feats = [], fi = 0, built = false, fy = [], fyRow = null, cwRow = null, popular = false;
     himg.onload = function () { himg.style.opacity = 1; hpos.style.opacity = 0; };
     hpos.onload = function () { hpos.style.opacity = 1; };
     himg.onerror = function () { himg.style.opacity = 0; };
@@ -142,7 +142,7 @@
     function playLabel(it) { return it.t === 'vod' ? t(L.prog.get(L.key(it)) ? 'resume' : 'play') : t('episodes'); }
     function setHero(i) {
       var it = feats[i]; if (!it) return; fi = i;
-      ttl.textContent = it.n; kick.textContent = t(it.t === 'vod' ? 'new_movies' : 'new_series');
+      ttl.textContent = it.n; kick.textContent = t(popular ? 'pop_now' : it.t === 'vod' ? 'new_movies' : 'new_series');
       meta.textContent = ''; plot.textContent = '';
       bPlay.lastChild.textContent = playLabel(it);
       for (var d = 0; d < dots.childNodes.length; d++) dots.childNodes[d].className = d === i ? 'on' : '';
@@ -175,16 +175,14 @@
       rows.textContent = '';
       var cw = L.prog.list(), fm = L.fav.list(false), f;
       function changed() { L.dirty = true; build(); }
-      if (cw.length) rows.appendChild(mkRow(t('cw'), cw, { ctx: 'cw', changed: changed, act: function (it) { if (it.t === 'vod') playVod(it); else L.detail(it); } }));
+      cwRow = cw.length ? mkRow(t('cw'), cw, { ctx: 'cw', changed: changed, act: function (it) { if (it.t === 'vod') playVod(it); else L.detail(it); } }) : null;
+      if (cwRow) rows.appendChild(cwRow);
+      fyRow = fy.length ? mkRow(t('for_you'), fy) : null;
+      if (fyRow) rows.appendChild(fyRow);
       if (fm.length) rows.appendChild(mkRow(t('mylist'), fm, { changed: changed }));
       L.lists.all().forEach(function (l) { var li = L.lists.items(l.id); if (li.length) rows.appendChild(mkRow(l.name, li, { changed: changed })); });
       if ((f = D.full.vod) && f.items.length) rows.appendChild(mkRow(t('recent_movies'), f.items.slice(0, 24)));
       if ((f = D.full.series) && f.items.length) rows.appendChild(mkRow(t('recent_series'), f.items.slice(0, 24)));
-      if (!feats.length) {
-        var src = (D.full.vod && D.full.vod.items.length ? D.full.vod.items : (D.full.series ? D.full.series.items : []));
-        feats = src.slice(0, 5);
-        if (feats.length) { hero.style.display = ''; feats.forEach(function () { dots.appendChild(h('i')); }); setHero(0); }
-      }
       built = true; L.dirty = false; setTimeout(lazy, 0);
       if (rows.firstChild || feats.length) load.style.display = 'none';
       if (A.tab === 'home' && A.mode && (!N.vis(rootScope.last) || wasCard)) {
@@ -193,13 +191,47 @@
         if (x && mainActive() && !nav.contains(N.cur)) N.focus(x);
       }
     }
-    D.all('vod').catch(noop).then(function () { build(); return D.all('series'); }).catch(noop).then(function () {
-      build();
+    /* Banner: what's popular now on TMDB, only titles on the server; recently added when TMDB is off,
+       finds fewer than 3, or takes longer than 2.5 s (the TMDB list is kept for a day, so later starts are instant) */
+    var heroBusy = false;
+    function initHero() {
+      if (feats.length || heroBusy) return; heroBusy = true;
+      function recent() { return (D.full.vod && D.full.vod.items.length ? D.full.vod.items : (D.full.series ? D.full.series.items : [])).slice(0, 5); }
+      var pop = L.tmdb.key() ? Promise.race([L.tmdb.list('vod', 'popular').catch(function () { return []; }), new Promise(function (r) { setTimeout(function () { r(null); }, 2500); })]) : Promise.resolve(null);
+      pop.then(function (l) {
+        heroBusy = false;
+        if (feats.length) return;
+        popular = !!(l && l.length >= 3);
+        feats = popular ? l.slice(0, 6) : recent();
+        if (!feats.length) return;
+        dots.textContent = ''; feats.forEach(function () { dots.appendChild(h('i')); });
+        hero.style.display = ''; load.style.display = 'none'; setHero(0);
+        /* land on the banner, unless you already moved off the card the page focused by itself */
+        var auto = N.cur === rows.querySelector('.f');
+        if (A.tab === 'home' && A.mode && mainActive() && (auto || !rows.contains(N.cur)) && !nav.contains(N.cur)) { rootScope.last = bPlay; N.focus(bPlay); }
+      });
+    }
+    /* For You arrives after the page is up; it goes in right under Continue Watching without rebuilding the rows */
+    function loadFY() {
+      D.forYou().then(function (l) {
+        var same = l.map(L.key).join() === fy.map(L.key).join(); fy = l;
+        if (same || !built) return;
+        var had = fyRow && fyRow.contains(N.cur), row = l.length ? mkRow(t('for_you'), l) : null;
+        if (fyRow && fyRow.parentNode) { if (row) rows.replaceChild(row, fyRow); else rows.removeChild(fyRow); }
+        else if (row) rows.insertBefore(row, cwRow ? cwRow.nextSibling : rows.firstChild);
+        fyRow = row; setTimeout(lazy, 0);
+        if (had) N.focus((row && row.querySelector('.f')) || first());
+        if (!rows.firstChild && !feats.length) return; load.style.display = 'none';
+      });
+    }
+    D.all('vod').catch(noop).then(function () { build(); initHero(); return D.all('series'); }).catch(noop).then(function () {
+      build(); initHero();
+      setTimeout(loadFY, 1500);
       if (!rows.firstChild && !feats.length) { load.firstChild.style.display = 'none'; load.lastChild.textContent = t('lib_fail'); }
     });
     return {
       el: el, first: first,
-      show: function () { if (built && L.dirty) build(); if (feats.length) bPlay.lastChild.textContent = playLabel(feats[fi]); }
+      show: function () { if (built && L.dirty) { build(); setTimeout(loadFY, 800); } if (feats.length) bPlay.lastChild.textContent = playLabel(feats[fi]); }
     };
   };
 
