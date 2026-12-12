@@ -1,1 +1,1 @@
-window.LUMEN_BUILD = { build: 19, version: '1.1.17' };
+window.LUMEN_BUILD = { build: 20, version: '1.1.18' };
