@@ -440,6 +440,14 @@
   };
 
   /* ================= detail ================= */
+  var regionNames = null;
+  function countries(inf) {
+    if (inf.cc && inf.cc.length) {
+      try { regionNames = regionNames || new Intl.DisplayNames([L.lang], { type: 'region' }); return inf.cc.map(function (c) { return regionNames.of(c); }).join(', '); }
+      catch (e) { return inf.cc.join(', '); }
+    }
+    return inf.country || '';
+  }
   L.detail = function (item) {
     var el = h('div', 'layer detail'), bd = h('img', 'd-bd'), shade = h('div', 'd-shade'), poster = h('img', 'd-poster');
     var ttl = h('div', 'd-title', item.n), meta = h('div', 'd-meta'), plot = h('div', 'd-plot'), cast = h('div', 'd-cast'), btns = h('div', 'btns fg'), extra = h('div', 'd-extra');
@@ -450,7 +458,7 @@
     el.appendChild(move);
     bd.onload = function () { bd.style.opacity = 1; shade.style.opacity = 1; poster.style.display = 'none'; };
     poster.onload = function () { poster.style.visibility = 'visible'; };
-    var info = null, sIdx = 0, epRow = null, pills = null, recRow = null;
+    var info = null, sIdx = 0, epRow = null, pills = null, recRow = null, versions = [];
     function slide(y) { move.style.transform = y ? 'translate3d(0,' + (-y) + 'px,0)' : ''; }
     function up() { slide(0); }
     function down() {
@@ -477,6 +485,16 @@
       } else if (info && info.seasons && info.seasons.length) {
         var r = resumeEp(), ep = info.seasons[r.s].eps[r.e];
         B(t(r.has ? 'resume' : 'play') + ' S' + ep.s + ' · E' + ep.e, 'play', function () { playEp(r.s, r.e, r.start); });
+      }
+      /* the same title in other qualities on the server (4K / Full HD / HD...): pick one, the page switches to it */
+      if (versions.length > 1) {
+        var curV = versions.filter(function (x) { return L.key(x.item) === L.key(item); })[0];
+        var qb = B(t('quality') + ': ' + (curV ? curV.label : '\u2014'), 'quality', function () {
+          L.menu(qb, t('quality'), versions.map(function (x) {
+            var mine = L.key(x.item) === L.key(item);
+            return { label: x.label, icon: mine ? 'check' : 'play', on: mine, fn: function () { if (!mine) { A.pop(); L.detail(x.item); } } };
+          }));
+        });
       }
       if (info && info.trailer) B(t('trailer'), 'film', function () { L.trailer(info.trailer); });
       var on = L.fav.has(item);
@@ -512,11 +530,17 @@
     buttons();
     A.push({ el: el });
     N.focus(btns.firstChild);
+    D.versions(item).then(function (vs) {
+      if (vs.length < 2 || A.layers.indexOf(el) < 0) return;
+      versions = vs;
+      var onBtns = btns.contains(N.cur), at = onBtns ? Array.prototype.indexOf.call(btns.childNodes, N.cur) : -1;
+      buttons(); if (onBtns) N.focus(btns.childNodes[at] || btns.firstChild);
+    });
     if (item.i && /^https?:/i.test(item.i)) poster.src = item.i;
     D.info(item).then(function (inf) {
       if (A.layers.indexOf(el) < 0) return;
       info = inf;
-      meta.textContent = [inf.year, inf.dur, inf.genre, inf.rating ? '★ ' + inf.rating : ''].filter(Boolean).join('  ·  ');
+      meta.textContent = [inf.year, countries(inf), inf.dur, inf.genre, inf.rating ? '★ ' + inf.rating : ''].filter(Boolean).join('  ·  ');
       plot.textContent = inf.plot || ''; cast.textContent = inf.cast ? t('cast') + inf.cast : '';
       if (inf.poster && (inf.tm || !item.i)) poster.src = inf.poster;
       if (inf.bd) bd.src = inf.bd;

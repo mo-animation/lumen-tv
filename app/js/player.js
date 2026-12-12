@@ -4,17 +4,21 @@
   'use strict';
   var L = window.L, h = L.h, N = L.nav, K = L.K, D = L.data;
   var P = L.player = { on: false };
-  var el, v, hud, title, sub, bar, tCur, tDur, hint, center, msg, bot, row, btns = [], sel = -1;
+  var el, v, hud, title, sub, bar, tCur, tDur, pp, center, msg, bot, row, btns = [], sel = -1;
   var upn, upnTitle, upnFill, upnT, upnOn = false, upnOff = false, CD = 5000;
   var o, hudT, seekT, zapT, pend = null, seekN = 0, lastSave = 0, tries = 0, fmt, watch, lastT = 0, stall = 0, epgTok = 0;
 
   function build() {
     el = h('div', 'layer'); el.id = 'player';
     title = h('div', 'hud-title'); sub = h('div', 'hud-sub'); title.dir = 'auto'; sub.dir = 'auto';
-    bar = h('i'); tCur = h('span'); tDur = h('span'); hint = h('div', 'hud-hint');
+    bar = h('i'); tCur = h('span'); tDur = h('span');
     row = h('div', 'hud-btns');
-    bot = h('div', 'hud-bot', [h('div', 'hud-bar', bar), h('div', 'hud-time', [tCur, row, tDur]), hint]);
-    hud = h('div', 'hud', [h('div', 'hud-top', [title, sub]), bot]);
+    bot = h('div', 'hud-bot', [h('div', 'hud-bar', bar), h('div', 'hud-time', [tCur, row, tDur])]);
+    /* Apple TV-style glass button in the middle: shows whether the video is playing or paused */
+    pp = h('div', 'hud-pp');
+    pp.innerHTML = '<svg class="ic-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 001.5.86l11-6.8a1 1 0 000-1.72l-11-6.8A1 1 0 008 5.2z"/></svg>' +
+      '<svg class="ic-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"/></svg>';
+    hud = h('div', 'hud', [h('div', 'hud-top', [title, sub]), pp, bot]);
     msg = h('div'); center = h('div', 'p-center', [h('div', 'spin'), msg]);
     /* "Next episode" card: appears when the credits start, counts down 5 s, then plays the next episode */
     upnTitle = h('div', 'upn-t'); upnTitle.dir = 'auto'; upnFill = h('i');
@@ -27,13 +31,15 @@
     v = document.createElement('video'); v.autoplay = true;
     el.insertBefore(v, hud);
     v.addEventListener('loadedmetadata', function () { if (o && !o.live && o.start > 5 && isFinite(v.duration) && o.start < v.duration - 10) v.currentTime = o.start; });
-    v.addEventListener('playing', function () { busy(false); tries = 0; stall = 0; });
+    v.addEventListener('playing', function () { busy(false); tries = 0; stall = 0; ppSync(); });
+    v.addEventListener('play', ppSync); v.addEventListener('pause', ppSync);
     v.addEventListener('waiting', function () { busy(true); });
     v.addEventListener('timeupdate', tick);
     v.addEventListener('ended', ended);
     v.addEventListener('error', failed);
   }
-  function busy(b, text) { center.classList.toggle('busy', !!b); msg.textContent = text || ''; }
+  function busy(b, text) { center.classList.toggle('busy', !!b); el.classList.toggle('loading', !!b); msg.textContent = text || ''; }
+  function ppSync() { if (v) pp.classList.toggle('paused', v.paused); }
   function cur() { return o.live ? o.list[o.idx] : o.item; }
 
   P.open = function (opts) {
@@ -52,7 +58,7 @@
     var it = cur(), ep = o.eps ? o.eps[o.epIdx] : null;
     title.textContent = it.n;
     sub.textContent = ep ? L.t('season') + ep.s + ' \u00b7 ' + L.t('episode') + ep.e + (ep.n ? ' \u00b7 ' + ep.n : '') : '';
-    hint.textContent = L.t(o.live ? 'ch_hint' : o.eps ? 'ep_hint' : 'vod_hint');
+    pp.style.display = o.live ? 'none' : ''; pp.classList.remove('paused');
     bot.style.visibility = 'visible';
     bar.parentNode.style.visibility = tCur.parentNode.style.visibility = o.live ? 'hidden' : 'visible';
     pend = null; lastSave = 0; lastT = 0; stall = 0;

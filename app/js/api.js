@@ -95,7 +95,7 @@
       plot: i.plot || i.description || '', bd: bd || '', poster: i.movie_image || i.cover_big || i.cover || '',
       year: String(i.releasedate || i.releaseDate || i.release_date || '').slice(0, 4),
       dur: dur, genre: i.genre || '', cast: i.cast || '', rating: i.rating && +i.rating ? String(Math.round(+i.rating * 10) / 10) : '',
-      tmdb: i.tmdb_id || i.tmdb || '', trailer: ytId(i.youtube_trailer)
+      tmdb: i.tmdb_id || i.tmdb || '', trailer: ytId(i.youtube_trailer), country: i.country || ''
     };
   }
 
@@ -204,7 +204,8 @@
           year: String(d.release_date || d.first_air_date || '').slice(0, 4), rating: d.vote_average ? String(Math.round(d.vote_average * 10) / 10) : '',
           genre: (d.genres || []).slice(0, 3).map(function (g) { return g.name; }).join(', '),
           cast: ((d.credits && d.credits.cast) || []).slice(0, 5).map(function (p) { return p.name; }).join(', '),
-          dur: rt ? (rt >= 60 ? Math.floor(rt / 60) + 'h ' : '') + (rt % 60) + 'm' : '', trailer: tr ? tr.key : '', tmid: id
+          dur: rt ? (rt >= 60 ? Math.floor(rt / 60) + 'h ' : '') + (rt % 60) + 'm' : '', trailer: tr ? tr.key : '', tmid: id,
+          cc: ((d.production_countries || []).map(function (c) { return c.iso_3166_1; }).concat(d.origin_country || [])).filter(function (c, i, a) { return c && a.indexOf(c) === i; }).slice(0, 2)
         };
         if (o.plot || lang !== 'ar') return o;
         return tm('/' + type + '/' + id, '&language=en-US').then(function (e) { o.plot = (e && e.overview) || ''; return o; }, function () { return o; });
@@ -280,7 +281,7 @@
   /* cached per title; anything TMDB lacks stays as the IPTV server gave it */
   TM.enrich = function (it, inf) {
     if (!TM.key() || (it.t !== 'vod' && it.t !== 'series')) return Promise.resolve(inf);
-    var k = D.pid + 'tmdb:' + L.lang + ':' + L.key(it);
+    var k = D.pid + 'tmdb2:' + L.lang + ':' + L.key(it);
     return L.cache.get(k).then(function (c) {
       if (c && c.v) return c.v;
       return TM.fetch(it, inf).then(function (o) { L.cache.set(k, o); return o; });
@@ -292,12 +293,13 @@
   };
 
   /* ---------------- M3U playlist ---------------- */
-  function M3U(p) { this.url = p.url; }
+  /* the playlist address is kept as .src: a .url property would hide url(), the stream-address method below */
+  function M3U(p) { this.src = p.url; }
   M3U.prototype = {
     login: function () { return this.load().then(function (d) { if (!d.live.length && !d.vod.length && !d.series.length) throw new Error('Playlist is empty or not M3U'); }); },
     load: function () {
       var me = this;
-      if (!me._p) me._p = req(me.url, true, 120000).then(parseM3U);
+      if (!me._p) me._p = req(me.src, true, 120000).then(parseM3U);
       me._p.catch(function () { me._p = null; });
       return me._p;
     },
@@ -366,7 +368,7 @@
     cats: function (t) { return Promise.resolve(this.c[t]); },
     list: function (t, cat) { var l = this.d[t]; return Promise.resolve(cat ? l.filter(function (x) { return x.c === cat; }) : l); },
     info: function (it) {
-      var o = { plot: 'A sample title so you can try the interface. Connect your own provider in Settings to see your real library here, with artwork, descriptions and episodes.', bd: 'https://picsum.photos/seed/b' + it.t + it.id + '/1920/1080', poster: '', year: String(2015 + it.id % 11), dur: '1h 52m', genre: 'Demo', cast: '', rating: String(6 + it.id % 4) };
+      var o = { plot: 'A sample title so you can try the interface. Connect your own provider in Settings to see your real library here, with artwork, descriptions and episodes.', bd: 'https://picsum.photos/seed/b' + it.t + it.id + '/1920/1080', poster: '', year: String(2015 + it.id % 11), dur: '1h 52m', genre: 'Demo', cast: '', rating: String(6 + it.id % 4), cc: [['US', 'GB', 'FR', 'JP', 'EG'][it.id % 5]] };
       if (it.t === 'series') {
         o.seasons = [1, 2, 3].map(function (s) {
           var eps = []; for (var e = 1; e <= 8; e++) eps.push({ id: it.id * 1000 + s * 100 + e, s: s, e: e, n: 'Chapter ' + e, ext: 'mp4', img: 'https://picsum.photos/seed/e' + it.id + s + e + '/520/292' });
@@ -429,6 +431,32 @@
     return memo('i' + L.key(it), function () {
       return D.prov.info(it).catch(function (e) { if (TM.key()) return meta(null); throw e; }).then(function (inf) { return TM.enrich(it, inf); });
     });
+  };
+  /* The same movie or series offered more than once (4K, Full HD, HD...): every copy on the server whose
+     title matches once quality tags and the year are removed. Different years (remakes) are kept apart. */
+  var QRANK = { '4K': 0, 'Full HD': 1, 'HD': 2, 'SD': 3 };
+  function quality(n, cat) {
+    var s = n + ' ' + (cat || ''), q = '';
+    if (/\b(4k|uhd|2160p?)\b/i.test(s)) q = '4K';
+    else if (/\b(fhd|1080p?|full ?hd)\b/i.test(s)) q = 'Full HD';
+    else if (/\b(hd|720p?)\b/i.test(s)) q = 'HD';
+    else if (/\b(sd|480p?)\b/i.test(s)) q = 'SD';
+    if (q && /\b(hevc|h\.?265|x265)\b/i.test(n)) q += ' HEVC';
+    return q;
+  }
+  D.versions = function (it) {
+    if (it.t !== 'vod' && it.t !== 'series') return Promise.resolve([]);
+    return Promise.all([D.all(it.t), D.cats(it.t).catch(function () { return []; })]).then(function (r) {
+      var cats = {}, y = TM.clean(it.n).y;
+      (r[1] || []).forEach(function (c) { cats[c.id] = c.name; });
+      var list = (index(it.t)[TM.norm(it.n)] || []).filter(function (x) { var y2 = TM.clean(x.n).y; return !(y && y2 && y !== y2); });
+      if (list.length < 2) return [];
+      var out = list.map(function (x) { return { item: x, q: quality(x.n, cats[x.c]), cat: cats[x.c] || '' }; });
+      out.forEach(function (o) { o.label = o.q || L.t('q_std'); });
+      out.forEach(function (o) { if (out.filter(function (p) { return p.label === o.label; }).length > 1 && o.cat && o.label !== o.cat) o.label += ' · ' + o.cat; });
+      function rank(o) { var k = o.q.replace(/ HEVC$/, ''); return k in QRANK ? QRANK[k] : 9; }
+      return out.sort(function (a, b) { return rank(a) - rank(b); });
+    }).catch(function () { return []; });
   };
   D.forgetInfo = function () { for (var k in D.mem) if (k.charAt(0) === 'i') delete D.mem[k]; };
   D.url = function (it, ep, fmt) { return D.prov.url(it, ep, fmt); };
