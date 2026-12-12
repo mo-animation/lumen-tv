@@ -253,6 +253,10 @@
      they come on screen. LG and the other platforms keep the original behaviour. */
   L.lite = L.platform === 'tizen';
   app.classList.toggle('lite', L.lite);
+  /* TVs (Samsung and LG) load pictures the light way: posters shrunk to card size, and only for the cards on
+     or near the screen; rows keep their own GPU layer so sliding a row redraws nothing */
+  L.lean = L.lite || L.platform === 'webos';
+  app.classList.toggle('lean', L.lean);
   if (L.platform === 'tizen') {
     try {
       ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'ChannelUp', 'ChannelDown']

@@ -131,13 +131,14 @@
   /* ================= home (movies & shows) ================= */
   BUILD.home = function () {
     var el = h('div', 'screen home'), vs = h('div', 'vs'), fade = h('div', 'topfade');
-    var himg = h('img', 'hero-img'), hpos = h('img', 'hero-poster'), kick = h('div', 'hero-kicker'), ttl = h('div', 'hero-title'), meta = h('div', 'hero-meta'), plot = h('div', 'hero-plot');
-    var bPlay = h('div', 'btn f', [L.icon('play'), h('span', '', t('play'))]), bInfo = h('div', 'btn f', t('more_info'));
-    var btns = h('div', 'btns fg', [bPlay, bInfo]), info = h('div', 'hero-info hi', [kick, ttl, meta, btns, plot]);
+    var himg = h('img', 'hero-img'), hpos = h('img', 'hero-poster'), ttl = h('div', 'hero-title'), meta = h('div', 'hero-meta'), plot = h('div', 'hero-plot');
+    /* the banner is one card: the picture, the title, the genre and the story. Select it and press OK for the
+       movie's page; left / right bring the previous / next movie */
+    var info = h('div', 'hero-info hi', [ttl, meta, plot]);
     /* banner carousel: the featured card, the next titles as smaller cards beside it, a 01 / 05 pager under it */
-    var card = h('div', 'hc', [himg, h('div', 'hero-shade'), hpos]);
+    var card = h('div', 'hc f', [himg, h('div', 'hero-shade'), hpos]), ring = h('div', 'hring');
     var queue = h('div', 'hq'), count = h('span', 'pg-n'), segs = h('div', 'segs'), pager = h('div', 'pager', [count, segs]);
-    var hero = h('div', 'hero', [card, queue, info, pager]);
+    var hero = h('div', 'hero', [card, queue, info, ring, pager]);
     pager.dir = 'ltr';
     var rows = h('div'), load = h('div', 'loading', [h('div', 'spin'), h('div', '', t('loading_lib'))]);
     ttl.dir = 'auto'; plot.dir = 'auto';
@@ -151,16 +152,14 @@
     hpos.onload = function () { hpos.style.opacity = 1; picDone(); };
     himg.onerror = function () { himg.style.opacity = 0; picDone(); };
 
-    function playLabel(it) { return it.t === 'vod' ? t(L.prog.get(L.key(it)) ? 'resume' : 'play') : t('episodes'); }
     /* the featured card's text */
     function fill(it, noPic) {
-      ttl.textContent = it.n; kick.textContent = t(popular ? 'pop_now' : it.t === 'vod' ? 'new_movies' : 'new_series');
+      ttl.textContent = it.n;
       meta.textContent = ''; plot.textContent = '';
-      bPlay.lastChild.textContent = playLabel(it);
       setTimeout(function () { info.classList.remove('swap'); }, 20);
       D.info(it).then(function (inf) {
         if (feats[fi] !== it) return;
-        meta.textContent = [inf.year, inf.dur, inf.genre, inf.rating ? '★ ' + inf.rating : ''].filter(Boolean).join('  ·  ');
+        meta.textContent = inf.genre || '';
         plot.textContent = inf.plot;
         if (!noPic) pic(it, inf);
       }, function () { if (!noPic && feats[fi] === it) pic(it, {}); });
@@ -185,36 +184,77 @@
       var c = qcs[i]; if (!c || c._prep) return; c._prep = true;
       D.info(feats[i]).then(function (inf) { if (inf.bd) c._bd.src = inf.bd; }, function () {});
     }
-    /* Card geometry [left, top, width, height, radius]: H = the featured card, Q1-Q3 = the queue (Q3 bleeds
-       off the edge), X = waiting out of sight. Mirrored in Arabic. The next card grows from its poster shape
-       into the featured card's shape (a real size change, so the picture reframes as it grows). */
+    /* ---- card motion, the way TV apps do it ----
+       A card is never resized. Every card is laid out once at the banner's size, and the GPU zooms it
+       (transform) to the size of its slot, so moving or growing a card redraws nothing. The pictures and the
+       title inside get the opposite zoom, so they never look stretched: the poster always fills its card and
+       the backdrop always fills the banner. Motions run on the GPU's own clock (element.animate), so a busy
+       moment in the app can't make them stutter. */
     var GEO = { H: [80, 150, 1040, 560, 30], Q1: [1160, 180, 330, 500, 26], Q2: [1526, 205, 296, 450, 24], Q3: [1856, 230, 270, 410, 22], X: [2200, 230, 270, 410, 22] };
+    var HW = 1040, HH = 560, PW = 333, PH = 500, BX = L.rtl ? 1920 - 80 - HW : 80, BY = 150, DUR = 460;
     function slotOf(rel) { return rel === 1 ? 'Q1' : rel === 2 ? 'Q2' : rel === 3 ? 'Q3' : 'X'; }
-    function put(c, g, still, op) {
-      c.classList.toggle('still', !!still); c.classList.toggle('big', g === GEO.H);
-      c.style.left = (L.rtl ? 1920 - g[0] - g[2] : g[0]) + 'px'; c.style.top = g[1] + 'px';
-      c.style.width = g[2] + 'px'; c.style.height = g[3] + 'px'; c.style.borderRadius = g[4] + 'px';
-      if (op != null) c.style.opacity = op;
+    function rect(g) { return { x: L.rtl ? 1920 - g[0] - g[2] : g[0], y: g[1], w: g[2], h: g[3], r: g[4] }; }
+    function n2(v) { return Math.round(v * 1000) / 1000; }
+    /* the zoom of the card and of each layer inside it, for the card filling rectangle R on screen */
+    function tf(R) {
+      var sx = R.w / HW, sy = R.h / HH;
+      function cover(w, hh) {
+        var u = Math.max(R.w / w, R.h / hh);
+        return 'translate3d(' + n2((R.w - w * u) / 2 / sx) + 'px,' + n2((R.h - hh * u) / 2 / sy) + 'px,0) scale(' + n2(u / sx) + ',' + n2(u / sy) + ')';
+      }
+      var k = R.h / PH;
+      return {
+        o: 'translate3d(' + n2(R.x - BX) + 'px,' + n2(R.y - BY) + 'px,0) scale(' + n2(sx) + ',' + n2(sy) + ')',
+        p: cover(PW, PH), b: cover(HW, HH),
+        l: 'translate3d(0,' + n2((R.h - PH * k) / sy) + 'px,0) scale(' + n2(k / sx) + ',' + n2(k / sy) + ')'
+      };
     }
-    function shift(skip) {
+    /* the rounded corners, given in the card's own (zoomed) units so they come out round on screen */
+    function corners(c, R) { c.style.borderRadius = n2(R.r * HW / R.w) + 'px / ' + n2(R.r * HH / R.h) + 'px'; }
+    function stop(c) { (c._an || []).forEach(function (a) { a.cancel(); }); c._an = []; }
+    function place(c, R) {
+      stop(c); var t = tf(R);
+      c.style.transform = t.o; c._p.style.transform = t.p; c._bd.style.transform = t.b; c._l.style.transform = t.l;
+      corners(c, R); c._R = R;
+    }
+    /* same easing as before (a touch of overshoot), worked out here so the GPU can play it as keyframes */
+    function ease(t) {
+      var x1 = .25, y1 = .9, x2 = .3, y2 = 1.04, lo = 0, hi = 1, s = t;
+      for (var i = 0; i < 18; i++) { var x = 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s; if (x < t) lo = s; else hi = s; s = (lo + hi) / 2; }
+      return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+    }
+    function glide(c, R1) {
+      var R0 = c._R || R1;
+      if (!c.animate) { place(c, R1); return; }
+      stop(c);
+      var ko = [], kp = [], kb = [], kl = [], N = 16;
+      for (var i = 0; i <= N; i++) {
+        var e = ease(i / N), R = { x: R0.x + (R1.x - R0.x) * e, y: R0.y + (R1.y - R0.y) * e, w: R0.w + (R1.w - R0.w) * e, h: R0.h + (R1.h - R0.h) * e }, t = tf(R), off = i / N;
+        ko.push({ transform: t.o, offset: off }); kp.push({ transform: t.p, offset: off }); kb.push({ transform: t.b, offset: off }); kl.push({ transform: t.l, offset: off });
+      }
+      var o = { duration: DUR, easing: 'linear', fill: 'forwards' };
+      var t1 = tf(R1);
+      c.style.transform = t1.o; c._p.style.transform = t1.p; c._bd.style.transform = t1.b; c._l.style.transform = t1.l;
+      corners(c, R1); c._R = R1;
+      c._an = [c.animate(ko, o), c._p.animate(kp, o), c._bd.animate(kb, o), c._l.animate(kl, o)];
+    }
+    function vis(c, op, still) { c.classList.toggle('still', !!still); c.style.opacity = op; }
+    /* where every card belongs for the banner at fi; "near" cards (the banner's and the next one) keep the
+       backdrop and the banner shade ready for a morph */
+    function arrange(how, skip) {
       var n = feats.length;
       qcs.forEach(function (c, i) {
-        if (skip.indexOf(i) >= 0) return;
-        var rel = (i - fi + n) % n;
-        if (rel === 0) put(c, GEO.H, true, 0); else put(c, GEO[slotOf(rel)], false, 1);
-        c.classList.toggle('dim', rel >= 2);
-      });
-    }
-    function layout(still) {
-      var n = feats.length;
-      qcs.forEach(function (c, i) {
-        var rel = (i - fi + n) % n;
-        if (rel === 0) put(c, GEO.H, true, 0); else put(c, GEO[slotOf(rel)], still, 1);
-        c.classList.toggle('dim', rel >= 2); c.style.zIndex = '';
+        if (skip && skip.indexOf(i) >= 0) return;
+        var rel = (i - fi + n) % n, R = rect(rel === 0 ? GEO.H : GEO[slotOf(rel)]);
+        c.classList.toggle('big', rel === 0); c.classList.toggle('dim', rel >= 2);
+        if (how !== 'glide') c.classList.toggle('near', rel <= 1);   /* not mid-motion: showing a layer would redraw the card */
+        if (rel === 0) { place(c, R); vis(c, 0, true); }
+        else { if (how === 'glide' && c._R) glide(c, R); else place(c, R); vis(c, 1, how === 'still'); }
         if (rel === 0 || rel === 1 || rel === n - 1) prep(i);
       });
-      if (still) { void queue.offsetWidth; qcs.forEach(function (c) { c.classList.remove('still'); }); }
+      if (how === 'still') { void queue.offsetWidth; qcs.forEach(function (c) { c.classList.remove('still'); }); }
     }
+    function layout(still) { qcs.forEach(function (c) { c.style.zIndex = ''; }); arrange(still ? 'still' : 'place'); }
     function pagerSync() {
       var n = feats.length, pad = function (x) { return (x < 10 ? '0' : '') + x; };
       count.innerHTML = '<b>' + pad(fi + 1) + '</b> / ' + pad(n);
@@ -234,58 +274,62 @@
       setTimeout(function () { if (feats[fi] === it) fill(it, true); }, 150);
       if (d > 0) {
         var mc = qcs[fi];
-        mc.style.zIndex = 3; mc.classList.remove('dim'); put(mc, GEO.H, false, 1);
-        put(qcs[old], GEO.X, true, 0);
-        shift([fi, old]);
+        mc.style.zIndex = 3; mc.classList.remove('dim'); mc.classList.add('big', 'near');
+        glide(mc, rect(GEO.H));
+        place(qcs[old], rect(GEO.X)); vis(qcs[old], 0, true); qcs[old].classList.remove('big', 'near');
+        arrange('glide', [fi, old]);
         setTimeout(function () {
           var done = false;
           function away() {
             if (done) return; done = true; picWait = null;
             var same = mc._bd.classList.contains('ok') && himg.src === mc._bd.src && himg.style.opacity === '1';
-            if (same) { mc.classList.add('still'); mc.style.opacity = 0; end(20); }
-            else { mc.style.opacity = 0; end(320); }
+            if (same) { vis(mc, 0, true); end(20); }
+            else { vis(mc, 0, false); end(320); }
           }
           picReady = false; picWait = away; picOf(it); setTimeout(away, 800);
-        }, 470);
+        }, DUR + 10);
       } else {
         var oc = qcs[old];
-        oc.classList.remove('dim'); put(oc, GEO.H, true, 1); oc.style.zIndex = 3;
+        oc.style.zIndex = 3; oc.classList.remove('dim'); vis(oc, 1, true);
         var go = false;
         function shrink() {
           if (go) return; go = true; picWait = null;
-          void oc.offsetWidth;
-          put(oc, GEO.Q1, false, 1); shift([old]);
-          end(480);
+          oc.classList.remove('still', 'big');
+          glide(oc, rect(GEO.Q1));
+          arrange('glide', [old]);
+          end(DUR + 20);
         }
         picReady = false; picWait = shrink; picOf(it); setTimeout(shrink, 250);
       }
       pagerSync();
     }
-    bPlay._act = function () { var it = feats[fi]; if (it.t === 'vod') playVod(it); else L.detail(it); };
+    card._act = function () { L.detail(feats[fi]); };
     /* left from Play / right from More Info: previous / next movie in the banner (mirrored in Arabic) */
-    bPlay._move = function (dir) { if (dir === (L.rtl ? L.K.RIGHT : L.K.LEFT)) { step(-1); return true; } return false; };
-    bInfo._move = function (dir) { if (dir === (L.rtl ? L.K.LEFT : L.K.RIGHT)) { step(1); return true; } return false; };
+    card._move = function (dir) {
+      if (dir === (L.rtl ? L.K.LEFT : L.K.RIGHT)) { step(1); return true; }
+      if (dir === (L.rtl ? L.K.RIGHT : L.K.LEFT)) { step(-1); return true; }
+      return false;
+    };
     function heroOn() { return hero.style.display !== 'none' && feats.length; }
     /* Up from the first row goes to the banner, not past it to the top bar */
     function hookTop() {
       for (var i = 0; i < rows.childNodes.length; i++) if (rows.childNodes[i]._hs) rows.childNodes[i]._hs._move = null;
       var f = rows.firstChild;
-      if (f && f._hs) f._hs._move = function (dir) { if (dir === L.K.UP && heroOn()) { N.focus(bPlay); return true; } return false; };
+      if (f && f._hs) f._hs._move = function (dir) { if (dir === L.K.UP && heroOn()) { N.focus(card); return true; } return false; };
     }
-    bInfo._act = function () { L.detail(feats[fi]); };
     setInterval(function () {
-      if (A.tab !== 'home' || !A.mode || !mainActive() || feats.length < 2 || btns.contains(N.cur) || (vs._y || 0) > 0) return;
+      if (A.tab !== 'home' || !A.mode || !mainActive() || feats.length < 2 || N.cur === card || (vs._y || 0) > 0) return;
       step(1);
     }, 10000);
 
     /* Samsung: rows load their posters only when they come near the screen */
     function lazy() {
-      if (!L.lite) return;
+      if (!L.lean) return;
       var y = vs._y || 0, r = rows.childNodes;
       for (var i = 0; i < r.length; i++) if (r[i]._hs && r[i]._hs._lazy && r[i].offsetTop - y < 1380) r[i]._hs._lazy();
     }
     function mkRow(title, items, o) { o = o || {}; o.wait = true; return L.row(title, items, o); }
-    function first() { return hero.style.display === 'none' ? rows.querySelector('.f') : bPlay; }
+    function first() { return hero.style.display === 'none' ? rows.querySelector('.f') : card; }
     function build() {
       var wasCard = N.cur && rows.contains(N.cur);
       rows.textContent = '';
@@ -325,8 +369,11 @@
         segs.textContent = ''; queue.textContent = ''; qcs = [];
         feats.forEach(function (it, i) {
           segs.appendChild(h('i'));
-          var img = h('img', 'qp'), bd = h('img', 'qb'), lab = h('div', 'qc-t', it.n), c = h('div', 'qc', [img, bd, h('div', 'qs'), lab]);
-          lab.dir = 'auto'; if (it.i) img.src = it.i; c._bd = bd;
+          var img = h('img', 'qp'), bd = h('img', 'qb'), lab = h('div', 'qc-t', it.n), lb = h('div', 'ql', lab);
+          var c = h('div', 'qc', [img, bd, h('div', 'qs'), lb, h('div', 'qd')]);
+          lab.dir = 'auto'; if (it.i) img.src = it.i; img.decoding = 'async'; bd.decoding = 'async';
+          c._p = img; c._bd = bd; c._l = lb;
+          c.style.left = BX + 'px'; c.style.top = BY + 'px';
           img.onerror = function () { img.style.display = 'none'; };
           bd.onload = function () { bd.classList.add('ok'); };
           /* Magic Remote: pointing at a queued card and clicking brings it in */
@@ -335,7 +382,7 @@
         });
         hero.style.display = ''; load.style.display = 'none'; setHero(0);
         /* land on the banner, unless you pressed a key since the page opened */
-        if (A.tab === 'home' && A.mode && mainActive() && !(N.keyT > asked)) { rootScope.last = bPlay; N.focus(bPlay); }
+        if (A.tab === 'home' && A.mode && mainActive() && !(N.keyT > asked)) { rootScope.last = card; N.focus(card); }
       });
     }
     /* For You arrives after the page is up; it goes in right under Continue Watching without rebuilding the rows */
@@ -357,8 +404,8 @@
       if (!rows.firstChild && !feats.length) { load.firstChild.style.display = 'none'; load.lastChild.textContent = t('lib_fail'); }
     });
     return {
-      el: el, first: first, top: function () { return heroOn() ? bPlay : null; },
-      show: function () { if (built && L.dirty) { build(); setTimeout(loadFY, 800); } if (feats.length) bPlay.lastChild.textContent = playLabel(feats[fi]); }
+      el: el, first: first, top: function () { return heroOn() ? card : null; },
+      show: function () { if (built && L.dirty) { build(); setTimeout(loadFY, 800); } }
     };
   };
 

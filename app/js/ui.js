@@ -3,12 +3,12 @@
   'use strict';
   var L = window.L, h = L.h, N = L.nav, K = L.K;
 
-  /* ---------- Samsung (Tizen): small poster copies ----------
-     IPTV servers often send 1-2 MP posters for a 212x318 card. Decoding dozens of them at once is what made
-     Samsung TVs stutter, so each poster is fetched once, shrunk to card size off the main thread and kept in its
+  /* ---------- TVs (Samsung, LG): small poster copies ----------
+     IPTV servers often send 1-2 MP posters for a 212x318 card. Decoding dozens of them at once is what makes
+     TVs stutter, so each poster is fetched once, shrunk to card size off the main thread and kept in its
      own IndexedDB store; cards show the small copy. Anything that fails falls back to the original picture. */
   var TH = (function () {
-    var ok = L.lite && typeof createImageBitmap === 'function' && typeof Map === 'function' && !!window.indexedDB && !!(window.URL && URL.createObjectURL);
+    var ok = L.lean && typeof createImageBitmap === 'function' && typeof Map === 'function' && !!window.indexedDB && !!(window.URL && URL.createObjectURL);
     var urls = ok ? new Map() : null, wait = {}, queue = [], busy = 0, MAX = 4, KEEP = 400, LIMIT = 3000, dbp = null;
     function db() {
       if (!dbp) dbp = new Promise(function (res, rej) {
@@ -135,8 +135,8 @@
       if (live) el._art.style.background = '';
       else { var hu = L.hue(it.n); el._art.style.background = 'linear-gradient(160deg,hsl(' + hu + ',32%,48%),hsl(' + ((hu + 40) % 360) + ',38%,26%))'; }
       if (src && /^https?:/i.test(src)) {
-        if (L.lite) {
-          /* Samsung: the row or grid asks for the picture when the card is near the screen (L.card.load) */
+        if (L.lean) {
+          /* TVs: the row or grid asks for the picture when the card is near the screen (L.card.load) */
           if (el._src !== src) { el._src = src; el._want = null; img.style.visibility = 'hidden'; }
           else if (img.complete && img.naturalWidth && img.getAttribute('src')) img.style.visibility = 'visible';
           if (!el._grid && !el._lazy) L.card.load(el);
@@ -149,7 +149,7 @@
       else el._bar.style.display = 'none';
       el._star.style.display = !o.noStar && L.fav.has(it) ? 'block' : 'none';
     },
-    /* Samsung: show the poster (a small copy, see TH above) once the card is close to the screen */
+    /* TVs: show the poster (a small copy, see TH above) once the card is close to the screen */
     load: function (el) {
       var src = el._src; if (!src || el._want === src) return;
       el._want = src;
@@ -199,7 +199,7 @@
       o.fill(el, g.items[i]);
       g.map[i] = el;
     }
-    if (L.lite) g.loadSoon();
+    if (L.lean) g.loadSoon();
   };
   /* Samsung: pictures for the cards on screen once the grid stops moving (holding a key scrolls past many rows) */
   VGrid.prototype.loadSoon = function () {
@@ -353,14 +353,14 @@
     var hs = h('div', 'hs fg'), row = h('div', 'row', [title ? h('h2', '', title) : null, h('div', 'rvp', hs)]);
     items.forEach(function (it, i) {
       var el = L.card.make(o.kind || (it.t === 'live' ? 'wide' : ''));
-      el._lazy = L.lite;
+      el._lazy = L.lean;
       (o.fill || L.card.fill)(el, it, o.opt);
       el._act = function () { (o.act || L.open)(it, items, i); };
       if (!o.noLong) el._long = function () { L.longFav(it, el, function () { (o.fill || L.card.fill)(el, it, o.opt); }, o.ctx, o.changed); };
       hs.appendChild(el);
     });
-    if (L.lite) {
-      /* Samsung: load the posters in view plus a few ahead; reveal() asks for more as the row slides */
+    if (L.lean) {
+      /* TVs: load the posters in view plus a few ahead; reveal() asks for more as the row slides */
       var stride = o.kind === 'wide' || (items[0] && items[0].t === 'live') ? 290 : 240;
       hs._lazy = function () {
         var k = hs.childNodes, a = Math.max(0, Math.floor((hs._x || 0) / stride) - 1), b = a + Math.ceil(1920 / stride) + 3;
