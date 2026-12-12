@@ -133,36 +133,136 @@
     var el = h('div', 'screen home'), vs = h('div', 'vs'), fade = h('div', 'topfade');
     var himg = h('img', 'hero-img'), hpos = h('img', 'hero-poster'), kick = h('div', 'hero-kicker'), ttl = h('div', 'hero-title'), meta = h('div', 'hero-meta'), plot = h('div', 'hero-plot');
     var bPlay = h('div', 'btn f', [L.icon('play'), h('span', '', t('play'))]), bInfo = h('div', 'btn f', t('more_info'));
-    var btns = h('div', 'btns fg', [bPlay, bInfo]), dots = h('div', 'dots');
-    var hero = h('div', 'hero', [himg, h('div', 'hero-shade'), hpos, h('div', 'hero-info', [kick, ttl, meta, plot, h('div', 'hero-act', [btns, dots])])]);
+    var btns = h('div', 'btns fg', [bPlay, bInfo]), info = h('div', 'hero-info hi', [kick, ttl, meta, btns, plot]);
+    /* banner carousel: the featured card, the next titles as smaller cards beside it, a 01 / 05 pager under it */
+    var card = h('div', 'hc', [himg, h('div', 'hero-shade'), hpos]);
+    var queue = h('div', 'hq'), count = h('span', 'pg-n'), segs = h('div', 'segs'), pager = h('div', 'pager', [count, segs]);
+    var hero = h('div', 'hero', [card, queue, info, pager]);
+    pager.dir = 'ltr';
     var rows = h('div'), load = h('div', 'loading', [h('div', 'spin'), h('div', '', t('loading_lib'))]);
     ttl.dir = 'auto'; plot.dir = 'auto';
     vs._mt = 150; vs._mb = 24; vs._onScroll = function (y) { fade.classList.toggle('on', y > 0); lazy(); };
     vs.appendChild(hero); vs.appendChild(rows); el.appendChild(vs); el.appendChild(fade); el.appendChild(load);
     hero.style.display = 'none';
     var feats = [], fi = 0, built = false, fy = [], fyRow = null, cwRow = null, popular = false;
-    himg.onload = function () { himg.style.opacity = 1; hpos.style.opacity = 0; };
-    hpos.onload = function () { hpos.style.opacity = 1; };
-    himg.onerror = function () { himg.style.opacity = 0; };
+    var qcs = [], moving = false, picReady = true, picWait = null;
+    function picDone() { picReady = true; if (picWait) { var f = picWait; picWait = null; f(); } }
+    himg.onload = function () { himg.style.opacity = 1; hpos.style.opacity = 0; picDone(); };
+    hpos.onload = function () { hpos.style.opacity = 1; picDone(); };
+    himg.onerror = function () { himg.style.opacity = 0; picDone(); };
 
     function playLabel(it) { return it.t === 'vod' ? t(L.prog.get(L.key(it)) ? 'resume' : 'play') : t('episodes'); }
-    function setHero(i) {
-      var it = feats[i]; if (!it) return; fi = i;
+    /* the featured card's text */
+    function fill(it, noPic) {
       ttl.textContent = it.n; kick.textContent = t(popular ? 'pop_now' : it.t === 'vod' ? 'new_movies' : 'new_series');
       meta.textContent = ''; plot.textContent = '';
       bPlay.lastChild.textContent = playLabel(it);
-      for (var d = 0; d < dots.childNodes.length; d++) dots.childNodes[d].className = d === i ? 'on' : '';
+      setTimeout(function () { info.classList.remove('swap'); }, 20);
       D.info(it).then(function (inf) {
         if (feats[fi] !== it) return;
         meta.textContent = [inf.year, inf.dur, inf.genre, inf.rating ? '★ ' + inf.rating : ''].filter(Boolean).join('  ·  ');
         plot.textContent = inf.plot;
-        if (inf.bd) himg.src = inf.bd; else poster(inf.tm && inf.poster);
-      }, function () { poster(); });
-      function poster(src) { if (feats[fi] !== it) return; himg.style.opacity = 0; src = src || it.i; if (src) hpos.src = src; else hpos.style.opacity = 0; }
+        if (!noPic) pic(it, inf);
+      }, function () { if (!noPic && feats[fi] === it) pic(it, {}); });
+    }
+    /* the featured card's picture: the backdrop, or the poster on the side when there is none */
+    function pic(it, inf) {
+      picReady = false;
+      if (inf.bd) {
+        hpos.style.opacity = 0;
+        if (himg.src === inf.bd && himg.complete && himg.naturalWidth) { himg.style.opacity = 1; picDone(); }
+        else { himg.style.opacity = 0; himg.src = inf.bd; }
+      } else {
+        himg.style.opacity = 0;
+        var p = (inf.tm && inf.poster) || it.i;
+        if (p) hpos.src = p; else picDone();
+      }
+    }
+    function picOf(it, f) { D.info(it).then(function (inf) { if (feats[fi] === it) { pic(it, inf); f && f(); } }, function () { if (feats[fi] === it) { pic(it, {}); f && f(); } }); }
+    /* each card loads its movie's backdrop ahead of time (the banner and its neighbours), so a growing card
+       can turn into the banner picture as it grows */
+    function prep(i) {
+      var c = qcs[i]; if (!c || c._prep) return; c._prep = true;
+      D.info(feats[i]).then(function (inf) { if (inf.bd) c._bd.src = inf.bd; }, function () {});
+    }
+    /* Card geometry [left, top, width, height, radius]: H = the featured card, Q1-Q3 = the queue (Q3 bleeds
+       off the edge), X = waiting out of sight. Mirrored in Arabic. The next card grows from its poster shape
+       into the featured card's shape (a real size change, so the picture reframes as it grows). */
+    var GEO = { H: [80, 150, 1040, 560, 30], Q1: [1160, 180, 330, 500, 26], Q2: [1526, 205, 296, 450, 24], Q3: [1856, 230, 270, 410, 22], X: [2200, 230, 270, 410, 22] };
+    function slotOf(rel) { return rel === 1 ? 'Q1' : rel === 2 ? 'Q2' : rel === 3 ? 'Q3' : 'X'; }
+    function put(c, g, still, op) {
+      c.classList.toggle('still', !!still); c.classList.toggle('big', g === GEO.H);
+      c.style.left = (L.rtl ? 1920 - g[0] - g[2] : g[0]) + 'px'; c.style.top = g[1] + 'px';
+      c.style.width = g[2] + 'px'; c.style.height = g[3] + 'px'; c.style.borderRadius = g[4] + 'px';
+      if (op != null) c.style.opacity = op;
+    }
+    function shift(skip) {
+      var n = feats.length;
+      qcs.forEach(function (c, i) {
+        if (skip.indexOf(i) >= 0) return;
+        var rel = (i - fi + n) % n;
+        if (rel === 0) put(c, GEO.H, true, 0); else put(c, GEO[slotOf(rel)], false, 1);
+        c.classList.toggle('dim', rel >= 2);
+      });
+    }
+    function layout(still) {
+      var n = feats.length;
+      qcs.forEach(function (c, i) {
+        var rel = (i - fi + n) % n;
+        if (rel === 0) put(c, GEO.H, true, 0); else put(c, GEO[slotOf(rel)], still, 1);
+        c.classList.toggle('dim', rel >= 2); c.style.zIndex = '';
+        if (rel === 0 || rel === 1 || rel === n - 1) prep(i);
+      });
+      if (still) { void queue.offsetWidth; qcs.forEach(function (c) { c.classList.remove('still'); }); }
+    }
+    function pagerSync() {
+      var n = feats.length, pad = function (x) { return (x < 10 ? '0' : '') + x; };
+      count.innerHTML = '<b>' + pad(fi + 1) + '</b> / ' + pad(n);
+      for (var d = 0; d < segs.childNodes.length; d++) segs.childNodes[d].className = d === fi ? 'on' : '';
+    }
+    function setHero(i) { fi = i; fill(feats[i]); layout(true); pagerSync(); }
+    /* Next: the next card grows into the banner while its poster turns into the banner picture and the text
+       shade comes in; the new title arrives during the growth. Once it covers the banner exactly, the banner
+       under it takes the same picture and the card is lifted away unseen.
+       Previous: the banner becomes an identical card on top, then shrinks back into the queue the same way. */
+    function step(d) {
+      var n = feats.length; if (n < 2 || moving) return;
+      moving = true; info.classList.add('swap'); card.classList.add('snap');
+      var old = fi; fi = (fi + d + n) % n;
+      var it = feats[fi];
+      function end(ms) { setTimeout(function () { card.classList.remove('snap'); layout(false); moving = false; }, ms); }
+      setTimeout(function () { if (feats[fi] === it) fill(it, true); }, 150);
+      if (d > 0) {
+        var mc = qcs[fi];
+        mc.style.zIndex = 3; mc.classList.remove('dim'); put(mc, GEO.H, false, 1);
+        put(qcs[old], GEO.X, true, 0);
+        shift([fi, old]);
+        setTimeout(function () {
+          var done = false;
+          function away() {
+            if (done) return; done = true; picWait = null;
+            var same = mc._bd.classList.contains('ok') && himg.src === mc._bd.src && himg.style.opacity === '1';
+            if (same) { mc.classList.add('still'); mc.style.opacity = 0; end(20); }
+            else { mc.style.opacity = 0; end(320); }
+          }
+          picReady = false; picWait = away; picOf(it); setTimeout(away, 800);
+        }, 470);
+      } else {
+        var oc = qcs[old];
+        oc.classList.remove('dim'); put(oc, GEO.H, true, 1); oc.style.zIndex = 3;
+        var go = false;
+        function shrink() {
+          if (go) return; go = true; picWait = null;
+          void oc.offsetWidth;
+          put(oc, GEO.Q1, false, 1); shift([old]);
+          end(480);
+        }
+        picReady = false; picWait = shrink; picOf(it); setTimeout(shrink, 250);
+      }
+      pagerSync();
     }
     bPlay._act = function () { var it = feats[fi]; if (it.t === 'vod') playVod(it); else L.detail(it); };
     /* left from Play / right from More Info: previous / next movie in the banner (mirrored in Arabic) */
-    function step(d) { if (feats.length < 2) return; himg.style.opacity = 0; hpos.style.opacity = 0; setHero((fi + d + feats.length) % feats.length); }
     bPlay._move = function (dir) { if (dir === (L.rtl ? L.K.RIGHT : L.K.LEFT)) { step(-1); return true; } return false; };
     bInfo._move = function (dir) { if (dir === (L.rtl ? L.K.LEFT : L.K.RIGHT)) { step(1); return true; } return false; };
     function heroOn() { return hero.style.display !== 'none' && feats.length; }
@@ -175,8 +275,7 @@
     bInfo._act = function () { L.detail(feats[fi]); };
     setInterval(function () {
       if (A.tab !== 'home' || !A.mode || !mainActive() || feats.length < 2 || btns.contains(N.cur) || (vs._y || 0) > 0) return;
-      himg.style.opacity = 0; hpos.style.opacity = 0;
-      setTimeout(function () { setHero((fi + 1) % feats.length); }, 350);
+      step(1);
     }, 10000);
 
     /* Samsung: rows load their posters only when they come near the screen */
@@ -223,7 +322,17 @@
         popular = !!(l && l.length >= 3);
         feats = popular ? l.slice(0, 6) : recent();
         if (!feats.length) return;
-        dots.textContent = ''; feats.forEach(function () { dots.appendChild(h('i')); });
+        segs.textContent = ''; queue.textContent = ''; qcs = [];
+        feats.forEach(function (it, i) {
+          segs.appendChild(h('i'));
+          var img = h('img', 'qp'), bd = h('img', 'qb'), lab = h('div', 'qc-t', it.n), c = h('div', 'qc', [img, bd, h('div', 'qs'), lab]);
+          lab.dir = 'auto'; if (it.i) img.src = it.i; c._bd = bd;
+          img.onerror = function () { img.style.display = 'none'; };
+          bd.onload = function () { bd.classList.add('ok'); };
+          /* Magic Remote: pointing at a queued card and clicking brings it in */
+          c.addEventListener('click', function () { var n = feats.length, rel = (i - fi + n) % n; if (rel === 1) step(1); else if (rel > 1 && !moving) setHero(i); });
+          qcs.push(c); queue.appendChild(c);
+        });
         hero.style.display = ''; load.style.display = 'none'; setHero(0);
         /* land on the banner, unless you pressed a key since the page opened */
         if (A.tab === 'home' && A.mode && mainActive() && !(N.keyT > asked)) { rootScope.last = bPlay; N.focus(bPlay); }

@@ -116,7 +116,7 @@ svg { display: block; fill: currentColor; }
 /* ---------- home ---------- */
 .home { background: var(--homebg); }
 .vs { position: absolute; left: 0; top: 0; width: 100%; transition: transform .22s ease-out; will-change: transform; }
-.hero { position: relative; height: 640px; }
+.hero { position: relative; height: 820px; }
 .hero-img { position: absolute; left: 0; top: 0; width: 1920px; height: 800px; object-fit: cover; object-position: center 20%; opacity: 0; transition: opacity .5s; }
 .hero-shade { position: absolute; left: 0; top: 0; width: 1920px; height: 801px;
   background: linear-gradient(90deg, rgba(var(--sh),.88) 0%, rgba(var(--sh),.45) 38%, rgba(var(--sh),0) 65%),
@@ -136,11 +136,54 @@ svg { display: block; fill: currentColor; }
   background: linear-gradient(135deg, var(--g1), var(--g2)); box-shadow: var(--edge); transition: transform .14s ease-out; }
 .btn svg { width: 22px; height: 22px; margin-inline-end: 12px; }
 .btn.focus { background: #fff; color: var(--ink); transform: scale(1.06); }
-/* the dots sit beside the buttons, so a two-line title can't push anything into the rows */
-.hero-act { display: flex; align-items: center; }
-.dots { display: flex; margin-inline-start: 30px; }
-.dots i { width: 9px; height: 9px; border-radius: 5px; background: rgba(255,255,255,.4); margin-inline-end: 9px; }
-.dots i.on { background: #fff; }
+/* ---- banner carousel: featured card + queue + pager ---- */
+.hc { position: absolute; z-index: 1; left: 80px; top: 150px; width: 1040px; height: 560px; border-radius: 30px; overflow: hidden; background: rgba(12,20,36,.35);
+  box-shadow: var(--edge), 0 30px 70px rgba(8,14,28,.45); }
+.rtl .hc { left: auto; right: 80px; }
+.hc .hero-img { width: 100%; height: 100%; object-position: center 25%; }
+/* the banner and a growing card share the same shade, so the card can turn into the banner unseen */
+.hc .hero-shade, .qs { width: 100%; height: 100%;
+  background: linear-gradient(90deg, rgba(var(--sh),.92) 0%, rgba(var(--sh),.6) 42%, rgba(var(--sh),0) 74%), linear-gradient(0deg, rgba(var(--sh),.55) 0%, rgba(var(--sh),0) 38%); }
+.rtl .hc .hero-shade, .rtl .qs { background: linear-gradient(270deg, rgba(var(--sh),.92) 0%, rgba(var(--sh),.6) 42%, rgba(var(--sh),0) 74%), linear-gradient(0deg, rgba(var(--sh),.55) 0%, rgba(var(--sh),0) 38%); }
+.hc .hero-poster { right: 64px; top: 55px; width: 300px; height: 450px; }
+.rtl .hc .hero-poster { right: auto; left: 64px; }
+/* the text is its own layer above the cards, so it changes while a card grows under it */
+.hi { z-index: 4; left: 138px; top: 212px; width: 640px; }
+.rtl .hero .hi { left: auto; right: 138px; }
+.hi .hero-title { font-size: 58px; max-height: 132px; }
+.hi .hero-meta { font-size: 22px; }
+.hi .btns { margin-top: 28px; }
+.hi .hero-plot { margin-top: 26px; font-size: 22px; line-height: 1.42; max-height: 94px; opacity: .85; }
+/* the text leaves fast and comes back sliding up, a beat after the picture */
+.hero-info { transition: opacity .3s ease-out .1s, transform .3s ease-out .1s; }
+.hero-info.swap { opacity: 0; transform: translate3d(0,14px,0); transition: opacity .15s ease-out, transform .15s ease-out; }
+.hc.snap .hero-img, .hc.snap .hero-poster { transition: none; }
+.hq { position: absolute; z-index: 2; left: 0; top: 0; width: 1920px; height: 820px; pointer-events: none; }
+.qc { position: absolute; overflow: hidden; background: rgba(30,44,70,.9); pointer-events: auto;
+  box-shadow: var(--edge), 0 20px 50px rgba(8,14,28,.4);
+  transition: left .46s cubic-bezier(.25,.9,.3,1.04), top .46s cubic-bezier(.25,.9,.3,1.04), width .46s cubic-bezier(.25,.9,.3,1.04),
+              height .46s cubic-bezier(.25,.9,.3,1.04), border-radius .46s ease, opacity .3s ease-out; }
+.qc.still { transition: none; }
+.qc img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+/* a growing card turns from its poster into the banner picture and takes on the banner's shade as it grows */
+.qc .qb { object-position: center 25%; opacity: 0; transition: opacity .36s ease-out; }
+.qc.big .qb.ok { opacity: 1; }
+.qs { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .46s ease; }
+.qc.big .qs { opacity: 1; }
+.qc:before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 45%; background: linear-gradient(0deg, rgba(4,8,16,.75), rgba(4,8,16,0)); z-index: 1; transition: opacity .3s; }
+.qc:after { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(6,10,20,.5); opacity: 0; transition: opacity .35s; z-index: 2; }
+.qc.dim:after { opacity: 1; }
+.qc-t { position: absolute; left: 22px; right: 22px; bottom: 20px; z-index: 1; font-size: 24px; font-weight: 700; line-height: 1.2; max-height: 58px; overflow: hidden; text-shadow: 0 2px 8px rgba(0,0,0,.6); transition: opacity .25s .25s; }
+.qc.big .qc-t, .qc.big:before { opacity: 0; transition-delay: 0s; }
+/* the card waiting under the banner lets the Magic Remote pointer through to Play / More Info */
+.qc.big { pointer-events: none; }
+.pager { position: absolute; left: 80px; top: 742px; width: 1040px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.rtl .pager { left: auto; right: 80px; }
+.pg-n { margin-right: 22px; opacity: .75; letter-spacing: 1px; }
+.pg-n b { opacity: 1; font-weight: 700; color: #fff; }
+.segs { display: flex; }
+.segs i { width: 56px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); margin: 0 6px; transition: background .3s; }
+.segs i.on { background: #fff; }
 .row { position: relative; padding-bottom: 18px; }
 .row h2 { margin: 0 80px 4px; font-size: 32px; font-weight: 600; height: 46px; line-height: 46px; }
 .rvp { overflow: hidden; padding: 16px 80px 6px; }
